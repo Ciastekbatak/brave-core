@@ -842,6 +842,14 @@ void AdsServiceImpl::OnAdsPrefChanged(const std::string& path) {
     }
   }
 
+  if (path == brave_rewards::prefs::kEnabled && is_bat_ads_initialized_) {
+    // Start or stop polling the idle state for the new Brave Rewards status,
+    // discarding any state from before polling was last stopped.
+    last_idle_state_ = ui::IdleState::IDLE_STATE_ACTIVE;
+    last_idle_time_ = base::TimeDelta();
+    CheckIdleStateAfterDelay();
+  }
+
   MaybeStartBatAdsService();
 
   NotifyPrefChanged(path);
@@ -893,6 +901,12 @@ void AdsServiceImpl::NotifyRewardsWalletDidUpdate(
 void AdsServiceImpl::CheckIdleStateAfterDelay() {
 #if !BUILDFLAG(IS_ANDROID)
   idle_state_timer_.Stop();
+
+  if (!UserHasJoinedBraveRewards()) {
+    // Idle state is only used to serve notification ads and for diagnostics,
+    // both of which require the user to have joined Brave Rewards.
+    return;
+  }
 
   idle_state_timer_.Start(FROM_HERE, base::Seconds(1), this,
                           &AdsServiceImpl::CheckIdleState);
