@@ -11,6 +11,7 @@ let pickerDiv: HTMLDivElement | null = null
 let styleDiv: HTMLStyleElement | null = null
 let shadowRoot: ShadowRoot | null = null
 let isMobile: boolean | null = null
+let stopWatchingColorScheme: (() => void) | null = null
 let btnCreateEnabledText: string
 let btnCreateDisabledText: string
 let btnShowRulesBoxText: string
@@ -313,8 +314,10 @@ const quitElementPicker = () => {
 
   // Tear down element picker listeners
   document.removeEventListener('keydown', elementPickerOnKeydown, true)
-  document.removeEventListener('resize', elementPickerViewportChanged)
-  document.removeEventListener('scroll', elementPickerViewportChanged)
+  window.removeEventListener('resize', elementPickerViewportChanged)
+  window.removeEventListener('scroll', elementPickerViewportChanged)
+  stopWatchingColorScheme?.()
+  stopWatchingColorScheme = null
 }
 
 const attachElementPicker = () => {
@@ -750,6 +753,8 @@ const launchElementPicker = (root: ShadowRoot) => {
     retrieveTheme()
   }
   prefersDarkScheme.addEventListener('change', handleColorSchemeChange)
+  stopWatchingColorScheme = () =>
+    prefersDarkScheme.removeEventListener('change', handleColorSchemeChange)
   retrieveTheme()
 
   const dispatchSelect = () => {
