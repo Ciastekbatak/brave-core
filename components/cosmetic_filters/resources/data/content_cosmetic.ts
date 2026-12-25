@@ -188,6 +188,7 @@ const nodeGetter = <K extends keyof Node>(name: K): ((n: Node) => Node[K]) => {
   return (node) => get!.call(node)
 }
 const getNodeType = nodeGetter('nodeType')
+const getParentNode = nodeGetter('parentNode')
 const getFirstChild = nodeGetter('firstChild')
 const getNextSibling = nodeGetter('nextSibling')
 
@@ -303,8 +304,22 @@ const usePolling = (observer?: MutationObserver) => {
   )
 }
 
+// Whether `node` is inside one of `roots`. Used to skip subtrees that were
+// already covered by an ancestor added in the same batch of mutations.
+const isInsideAnyOf = (node: Node, roots: Set<Node>): boolean => {
+  for (let p = getParentNode(node); p !== null; p = getParentNode(p)) {
+    if (roots.has(p)) {
+      return true
+    }
+  }
+  return false
+}
+
 const queueAttrsFromMutations = (mutations: MutationRecord[]): number => {
   let mutationScore = 0
+  // With generichide nothing drains the queues, so only calculate the score.
+  const shouldQueue = !CC.generichide
+  const queriedRoots = new Set<Node>()
   for (const aMutation of mutations) {
     if (aMutation.type === 'attributes') {
       // Since we're filtering for attribute modifications, we can be certain
@@ -313,6 +328,9 @@ const queueAttrsFromMutations = (mutations: MutationRecord[]): number => {
       switch (aMutation.attributeName) {
         case 'class':
           mutationScore += changedElm.classList.length
+          if (!shouldQueue) {
+            break
+          }
           for (const aClassName of changedElm.classList.values()) {
             if (!queriedClasses.has(aClassName)) {
               notYetQueriedClasses.push(aClassName)
@@ -324,7 +342,7 @@ const queueAttrsFromMutations = (mutations: MutationRecord[]): number => {
         case 'id':
           const mutatedId = changedElm.id
           mutationScore++
-          if (!queriedIds.has(mutatedId)) {
+          if (shouldQueue && !queriedIds.has(mutatedId)) {
             notYetQueriedIds.push(mutatedId)
             queriedIds.add(mutatedId)
           }
@@ -336,11 +354,19 @@ const queueAttrsFromMutations = (mutations: MutationRecord[]): number => {
         if (!element) {
           continue
         }
-        notYetQueriedElements.push([element])
+        if (shouldQueue) {
+          notYetQueriedElements.push([element])
+        }
         mutationScore += 1
-        if (element.firstElementChild !== null) {
+        if (
+          element.firstElementChild !== null
+          && !isInsideAnyOf(element, queriedRoots)
+        ) {
+          queriedRoots.add(element)
           const nodeList = element.querySelectorAll(classIdWithoutHtmlOrBody)
-          notYetQueriedElements.push(nodeList)
+          if (shouldQueue) {
+            notYetQueriedElements.push(nodeList)
+          }
           mutationScore += nodeList.length
         }
       }
@@ -381,20 +407,24 @@ const onMutations = (
 
   if (CC.hasProceduralActions) {
     const addedElements: Element[] = []
-    mutations.forEach(
-      (mutation) =>
-        mutation.addedNodes.length !== 0
-        && mutation.addedNodes.forEach((n) => {
-          if (n.nodeType === Node.ELEMENT_NODE) {
-            addedElements.push(n as Element)
-            const childNodes = (n as Element).querySelectorAll('*')
-            childNodes.length !== 0
-              && childNodes.forEach((c) => {
-                c.nodeType === Node.ELEMENT_NODE && addedElements.push(c)
-              })
-          }
-        }),
-    )
+    const addedRoots = new Set<Node>()
+    for (const mutation of mutations) {
+      for (const node of mutation.addedNodes) {
+        const element = asElement(node)
+        if (
+          !element
+          || addedRoots.has(element)
+          || isInsideAnyOf(element, addedRoots)
+        ) {
+          continue
+        }
+        addedRoots.add(element)
+        addedElements.push(element)
+        for (const child of element.querySelectorAll('*')) {
+          addedElements.push(child)
+        }
+      }
+    }
     if (addedElements.length !== 0) {
       executeProceduralActions(addedElements)
     }
