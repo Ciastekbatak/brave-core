@@ -61,11 +61,22 @@ const _asHTMLElement = (node: Node): HTMLElement | null => {
   return node instanceof HTMLElement ? node : null
 }
 
+// Compiling is much slower than matching, and the same few filter arguments are
+// tested against every candidate element.
+const _regExCache = new Map<string, RegExp>()
+
 const _compileRegEx = (regexText: string): RegExp => {
+  const cached = _regExCache.get(regexText)
+  if (cached !== undefined) {
+    // Sticky expressions keep their position between matches.
+    cached.lastIndex = 0
+    return cached
+  }
   const regexParts = regexText.split('/')
   const regexPattern = regexParts[1]!
   const regexArgs = regexParts[2]
   const regex = new W.RegExp(regexPattern, regexArgs)
+  _regExCache.set(regexText, regex)
   return regex
 }
 
@@ -224,17 +235,16 @@ const _allOtherSiblings = (element: HTMLElement): HTMLElement[] => {
   return otherHTMLElements
 }
 
+// Read from the prototype, because a form control named "nextElementSibling"
+// would shadow the property of its form.
+const _getNextElementSibling = Object.getOwnPropertyDescriptor(
+  W.Element.prototype,
+  'nextElementSibling',
+)!.get!
+
 const _nextSiblingElement = (element: HTMLElement): HTMLElement | null => {
-  if (!element.parentNode) {
-    return null
-  }
-  const siblings = W.Array.from(element.parentNode.children)
-  const indexOfElm = siblings.indexOf(element)
-  const nextSibling = siblings[indexOfElm + 1]
-  if (nextSibling === undefined) {
-    return null
-  }
-  return _asHTMLElement(nextSibling)
+  const nextSibling: Element | null = _getNextElementSibling.call(element)
+  return nextSibling === null ? null : _asHTMLElement(nextSibling)
 }
 
 const _allChildren = (element: HTMLElement): HTMLElement[] => {
@@ -664,12 +674,15 @@ const applyCompiledSelector = (
       continue
     }
 
-    let newNodesToConsider: HTMLElement[] = []
+    // Several nodes can lead to the same element (e.g. `:upward()`). Keep one,
+    // so that the next operators don't evaluate it again.
+    const newNodesToConsider = new Set<HTMLElement>()
     for (const aNode of nodesToConsider) {
-      const result = operatorFunc(aNode)
-      newNodesToConsider = newNodesToConsider.concat(result)
+      for (const result of operatorFunc(aNode)) {
+        newNodesToConsider.add(result)
+      }
     }
-    nodesToConsider = newNodesToConsider
+    nodesToConsider = W.Array.from(newNodesToConsider)
   }
 
   return nodesToConsider
