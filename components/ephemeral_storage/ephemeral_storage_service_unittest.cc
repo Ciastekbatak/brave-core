@@ -495,6 +495,23 @@ TEST_F(EphemeralStorageServiceForgetFirstPartyTest, CleanupFirstPartyStorage) {
   }
 }
 
+TEST_F(EphemeralStorageServiceForgetFirstPartyTest,
+       PrefNotWrittenWhenAreaIsNotScheduledForCleanup) {
+  const GURL url("https://a.com");
+  const auto storage_partition_config =
+      content::StoragePartitionConfig::CreateDefault(profile_.get());
+
+  EXPECT_CALL(*mock_delegate_, GetAutoShredMode(url))
+      .WillOnce(testing::Return(std::nullopt));
+  service_->TLDEphemeralLifetimeCreated(std::string(url.host()),
+                                        storage_partition_config);
+
+  // A pref update would have stored a user value, even an empty one.
+  EXPECT_TRUE(profile_->GetPrefs()
+                  ->FindPreference(kFirstPartyStorageOriginsToCleanup)
+                  ->IsDefaultValue());
+}
+
 TEST_F(EphemeralStorageServiceForgetFirstPartyTest, CleanupOnRestart) {
   const GURL url("https://a.com");
   const std::string ephemeral_domain = std::string(url.host());
