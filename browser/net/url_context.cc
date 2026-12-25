@@ -52,22 +52,6 @@ bool ShouldUseFactoryURLLoaderContext(
   NOTREACHED();
 }
 
-std::string GetUploadData(const network::ResourceRequest& request) {
-  std::string upload_data;
-  if (!request.request_body) {
-    return {};
-  }
-  const auto* elements = request.request_body->elements();
-  for (const network::DataElement& element : *elements) {
-    if (element.type() == network::mojom::DataElementDataView::Tag::kBytes) {
-      const auto& bytes = element.As<network::DataElementBytes>().bytes();
-      upload_data.append(bytes.begin(), bytes.end());
-    }
-  }
-
-  return upload_data;
-}
-
 }  // namespace
 
 BraveRequestInfo::BraveRequestInfo() {
@@ -417,16 +401,6 @@ void BraveRequestInfo::set_resource_type(blink::mojom::ResourceType value) {
   resource_type_ = value;
 }
 
-const std::string& BraveRequestInfo::upload_data() const {
-  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
-  return upload_data_;
-}
-
-void BraveRequestInfo::set_upload_data(const std::string& value) {
-  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
-  upload_data_ = value;
-}
-
 const std::optional<std::string>& BraveRequestInfo::devtools_request_id()
     const {
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
@@ -549,7 +523,6 @@ std::unique_ptr<brave::BraveRequestInfo> BraveRequestInfo::MakeCTX(
                                       map, ctx->redirect_source().is_empty()
                                                ? ctx->tab_origin()
                                                : ctx->redirect_source()));
-  ctx->set_upload_data(GetUploadData(request));
 
   ctx->set_browser_context(browser_context);
 
