@@ -10,6 +10,7 @@
 #include <numeric>
 #include <stack>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -991,17 +992,18 @@ void CloseDuplicatesOfActiveTab(BrowserWindowInterface* browser) {
 }
 
 bool HasAnyDuplicateTabs(BrowserWindowInterface* browser) {
+  // This runs on every title, favicon and loading change of any tab, so compare
+  // the specs in place instead of copying every URL.
   auto* tsm = browser->tab_strip_model();
-  base::flat_set<GURL> urls;
+  std::vector<std::string_view> specs;
+  specs.reserve(tsm->count());
   for (int i = 0; i < tsm->count(); ++i) {
-    auto* tab = tsm->GetWebContentsAt(i);
-    if (urls.contains(tab->GetVisibleURL())) {
-      return true;
-    }
-    urls.insert(tab->GetVisibleURL());
+    specs.push_back(
+        tsm->GetWebContentsAt(i)->GetVisibleURL().possibly_invalid_spec());
   }
 
-  return false;
+  std::ranges::sort(specs);
+  return std::ranges::adjacent_find(specs) != specs.end();
 }
 
 void CloseAllDuplicateTabs(BrowserWindowInterface* browser) {
