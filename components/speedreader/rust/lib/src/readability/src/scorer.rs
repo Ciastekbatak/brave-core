@@ -302,18 +302,20 @@ pub fn get_text_density(handle: &Handle, tags: &[&str]) -> f32 {
 /// is `div`, `article`, `center`, `section` while not in containing nodes in
 /// BLOCK_CHILD_TAGS
 pub fn is_candidate(handle: &Handle) -> bool {
-    let text_len = dom::text_len(&handle);
-    if text_len < 25 {
-        return false;
-    }
+    // This runs for every node in the document, and text_len() walks the whole
+    // subtree, so only measure the text of nodes with a matching tag.
     match handle.data() {
         Element(ref data) => match data.name.local {
-            local_name!("p") => true,
+            local_name!("p") => dom::text_len(&handle) >= 25,
             local_name!("div")
             | local_name!("article")
             | local_name!("center")
             | local_name!("section") => {
-                !dom::has_nodes(&handle, &BLOCK_CHILD_TAGS.iter().cloned().collect::<Vec<_>>())
+                dom::text_len(&handle) >= 25
+                    && !dom::has_nodes(
+                        &handle,
+                        &BLOCK_CHILD_TAGS.iter().cloned().collect::<Vec<_>>(),
+                    )
             }
             _ => false,
         },
