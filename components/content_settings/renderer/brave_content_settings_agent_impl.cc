@@ -127,11 +127,14 @@ bool BraveContentSettingsAgentImpl::IsScriptTemporarilyAllowed(
   if (!shields_settings_) {
     return false;
   }
+  // The list is empty unless the user allowed scripts once. Don't serialize the
+  // origin for nothing: this runs for every timer callback, script and request.
+  const auto& allowed_origins = shields_settings_->origins_to_allow_scripts;
   bool allow =
-      std::ranges::contains(shields_settings_->origins_to_allow_scripts,
-                            url::Origin::Create(script_url).Serialize()) ||
-      std::ranges::contains(shields_settings_->origins_to_allow_scripts,
-                            script_url.spec());
+      !allowed_origins.empty() &&
+      (std::ranges::contains(allowed_origins,
+                             url::Origin::Create(script_url).Serialize()) ||
+       std::ranges::contains(allowed_origins, script_url.spec()));
   if (!allow) {
     // Also check rules in the main frame, because this frame rules may be out
     // of sync.
@@ -202,12 +205,15 @@ bool BraveContentSettingsAgentImpl::AllowScript(bool enabled_per_settings) {
   blocked_script_url_ = GURL::EmptyGURL();
 
   blink::WebLocalFrame* frame = render_frame()->GetWebFrame();
-  const GURL primary_url(GetTopFrameOriginAsURL(frame));
   const GURL secondary_url(url::Origin(frame->GetSecurityOrigin()).GetURL());
   bool allow = ContentSettingsAgentImpl::AllowScript(enabled_per_settings);
-  auto is_shields_down = IsBraveShieldsDown(primary_url, secondary_url);
-  auto is_script_temporarily_allowed =
+  const bool is_script_temporarily_allowed =
       IsScriptTemporarilyAllowed(secondary_url);
+  // The Shields state can't change the outcome for a script that is already
+  // allowed by settings, so skip matching the rules in that case.
+  const bool is_shields_down =
+      (!allow || is_script_temporarily_allowed) &&
+      IsBraveShieldsDown(GetTopFrameOriginAsURL(frame), secondary_url);
   allow = !IsJsBlockingEnforced() &&
           (allow || is_shields_down || is_script_temporarily_allowed);
   if (!allow) {
@@ -237,7 +243,6 @@ void BraveContentSettingsAgentImpl::DidNotAllowScript() {
 bool BraveContentSettingsAgentImpl::AllowScriptFromSource(
     bool enabled_per_settings,
     const blink::WebURL& script_url) {
-  const GURL primary_url(GetTopFrameOriginAsURL(render_frame()->GetWebFrame()));
   GURL secondary_url(script_url);
   // For scripts w/o sources it should report the domain / site used for
   // executing the frame (which most, but not all, of the time will just be from
@@ -250,9 +255,13 @@ bool BraveContentSettingsAgentImpl::AllowScriptFromSource(
   bool allow = ContentSettingsAgentImpl::AllowScriptFromSource(
       enabled_per_settings, script_url);
 
-  auto is_shields_down = IsBraveShieldsDown(primary_url, secondary_url);
-  auto is_script_temporarily_allowed =
+  const bool is_script_temporarily_allowed =
       IsScriptTemporarilyAllowed(secondary_url);
+  // See the comment in AllowScript().
+  const bool is_shields_down =
+      (!allow || is_script_temporarily_allowed) &&
+      IsBraveShieldsDown(GetTopFrameOriginAsURL(render_frame()->GetWebFrame()),
+                         secondary_url);
   allow = !IsJsBlockingEnforced() &&
           (allow || is_shields_down || is_script_temporarily_allowed);
 
@@ -387,8 +396,12 @@ BraveContentSettingsAgentImpl::GetBraveShieldsSettings(
     return brave_shields::mojom::ShieldsSettings::New();
   }
 
-  GetOrCreateBraveShieldsRemote()->OnWebcompatFeatureInvoked(
-      webcompat_settings_type);
+  // NONE is requested once for every farbled context and names no feature, so
+  // the browser has nothing to record for it.
+  if (webcompat_settings_type != ContentSettingsType::BRAVE_WEBCOMPAT_NONE) {
+    GetOrCreateBraveShieldsRemote()->OnWebcompatFeatureInvoked(
+        webcompat_settings_type);
+  }
 
   brave_shields::mojom::FarblingLevel farbling_level =
       shields_settings_ ? shields_settings_->farbling_level
