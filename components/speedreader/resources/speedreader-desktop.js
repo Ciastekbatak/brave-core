@@ -155,7 +155,7 @@ class speedreaderUtils {
             { acceptNode(n) { return NodeFilter.FILTER_ACCEPT } })
 
         let currentParent = null
-        let paragraphs = []
+        const paragraphs = []
         let currentNode = null;
         // eslint-disable-next-line no-cond-assign
         while (currentNode = nodes.nextNode()) {
@@ -170,16 +170,19 @@ class speedreaderUtils {
             // It is only possible when a paragraph starts with <tag>text</tag>,
             // in this case NodeIterator produces sequence <tag> -> <p>,
             // but <p> is a parent of the <tag>, so we add <p> and remove <tag>
-            paragraphs = paragraphs.filter((p) => {
-                return !isChildOf(p, currentParent)
-            })
+            // Nodes are visited in document order, so such children are always
+            // at the end of the list.
+            while (isChildOf(paragraphs.at(-1), currentParent)) {
+                paragraphs.pop()
+            }
             paragraphs.push(currentNode.parentElement)
         }
 
-        paragraphs.forEach((p) => {
-            if (makeParagraph(p)) {
-                createPlayer(p)
-            }
+        // Read the text of all paragraphs before changing any of them. Reading
+        // innerText after a change forces a new layout for each paragraph.
+        paragraphs.filter((p) => this.getTextContent(p)).forEach((p) => {
+            p.setAttribute('tts-paragraph-index', textToSpeak++)
+            createPlayer(p)
         })
 
         const underline = document.createElement('div')

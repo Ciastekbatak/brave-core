@@ -218,8 +218,8 @@ pub fn find_nodes_with_tag(handle: &Handle, tags: &[&str]) -> Vec<Handle> {
 pub fn find_node(handle: &Handle, tag_name: &str, nodes: &mut Vec<Handle>) {
     for child in handle.children() {
         if let Some(data) = child.as_element() {
-            let t = data.name.local.as_ref();
-            if t.to_lowercase() == tag_name {
+            let t: &str = data.name.local.as_ref();
+            if t.eq_ignore_ascii_case(tag_name) {
                 nodes.push(child.clone());
             };
             find_node(&child, tag_name, nodes)
