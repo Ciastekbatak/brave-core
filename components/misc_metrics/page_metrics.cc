@@ -185,7 +185,10 @@ void PageMetrics::RegisterPrefs(PrefRegistrySimple* registry) {
   registry->RegisterTimePref(kMiscMetricsCombinedSearchStudyFrameStartTime, {});
   registry->RegisterBooleanPref(kMiscMetricsCombinedSearchStudySearchMade,
                                 false);
-  registry->RegisterTimeDeltaPref(kMiscMetricsCombinedSearchStudyMediaTime, {});
+  // Updated on every media playback tick; lossy to avoid a Local State write
+  // per tick.
+  registry->RegisterTimeDeltaPref(kMiscMetricsCombinedSearchStudyMediaTime, {},
+                                  PrefRegistry::LOSSY_PREF);
   BraveSearchMetrics::RegisterPrefs(registry);
   NavigationSourceMetrics::RegisterPrefs(registry);
 }

@@ -12,8 +12,11 @@
 
 #include "base/containers/flat_set.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/test/bind.h"
 #include "brave/components/p3a/metric_log_type.h"
 #include "brave/components/p3a/metric_names.h"
+#include "brave/components/p3a/pref_names.h"
+#include "components/prefs/pref_change_registrar.h"
 #include "components/prefs/testing_pref_service.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
@@ -131,6 +134,44 @@ TEST_F(P3AMetricLogStoreTest, GetAllLogsAfterTimeReset) {
 
   log_store->ResetUploadStamps();
   ConsumeMessages(15);
+}
+
+TEST_F(P3AMetricLogStoreTest, UnchangedValueDoesNotUpdatePref) {
+  const std::string metric(p3a::kCollectedTypicalHistograms.begin()->first);
+
+  size_t pref_change_count = 0;
+  PrefChangeRegistrar pref_change_registrar;
+  pref_change_registrar.Init(&local_state);
+  pref_change_registrar.Add(
+      kTypicalConstellationPrepPrefName,
+      base::BindLambdaForTesting([&] { pref_change_count++; }));
+
+  log_store->UpdateValue(metric, 1);
+  EXPECT_EQ(pref_change_count, 1u);
+  log_store->UpdateValue(metric, 1);
+  EXPECT_EQ(pref_change_count, 1u);
+  EXPECT_TRUE(log_store->has_unsent_logs());
+
+  log_store->UpdateValue(metric, 2);
+  EXPECT_EQ(pref_change_count, 2u);
+
+  // Sending the value updates the pref, recording the same value again does
+  // not, and does not mark the metric as unsent.
+  ConsumeMessages(1);
+  EXPECT_EQ(pref_change_count, 3u);
+  log_store->UpdateValue(metric, 2);
+  EXPECT_EQ(pref_change_count, 3u);
+  EXPECT_FALSE(log_store->has_unsent_logs());
+
+  log_store->RemoveValueIfExists(metric);
+  EXPECT_EQ(pref_change_count, 4u);
+  log_store->RemoveValueIfExists(metric);
+  EXPECT_EQ(pref_change_count, 4u);
+
+  // A removed metric is persisted again, even if the value is the same.
+  log_store->UpdateValue(metric, 2);
+  EXPECT_EQ(pref_change_count, 5u);
+  EXPECT_TRUE(log_store->has_unsent_logs());
 }
 
 TEST_F(P3AMetricLogStoreTest, ShouldNotLoadUnknownMetric) {
