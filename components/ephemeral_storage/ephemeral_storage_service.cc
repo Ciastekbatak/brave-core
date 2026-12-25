@@ -5,6 +5,7 @@
 
 #include "brave/components/ephemeral_storage/ephemeral_storage_service.h"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -376,9 +377,16 @@ void EphemeralStorageService::FirstPartyStorageAreaInUse(
             brave_shields::mojom::AutoShredMode::APP_EXIT) {
       return;
     }
-    ScopedListPrefUpdate pref_update(prefs_,
-                                     kFirstPartyStorageOriginsToCleanup);
-    pref_update->EraseValue(value_to_cleanup);
+    // This runs each time a site is opened, and the site is rarely in the list.
+    // ScopedListPrefUpdate reports a change even if nothing was erased, which
+    // schedules a write of the whole prefs file, so check first.
+    if (std::ranges::contains(
+            prefs_->GetList(kFirstPartyStorageOriginsToCleanup),
+            value_to_cleanup)) {
+      ScopedListPrefUpdate pref_update(prefs_,
+                                       kFirstPartyStorageOriginsToCleanup);
+      pref_update->EraseValue(value_to_cleanup);
+    }
 
     // Make sure to cancel the scheduled cleanup for this area.
     first_party_storage_areas_to_cleanup_on_startup_.EraseValue(
