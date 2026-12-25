@@ -186,6 +186,10 @@ class BraveAdsAdsServiceImplTest : public testing::Test {
     ads_service_->ProcessIdleState(idle_state, idle_time);
   }
 
+  bool IsPollingIdleState() const {
+    return ads_service_->idle_state_timer_.IsRunning();
+  }
+
   // Blocks until every task already posted to the current sequence has run,
   // including tasks posted by production code from a pref change
   // notification (which cannot run synchronously; see
@@ -771,6 +775,25 @@ TEST_F(
   EXPECT_EQ(0U, bat_ads_service_factory_->launch_count());
 }
 #endif  // BUILDFLAG(ENABLE_BRAVE_REWARDS)
+
+#if !BUILDFLAG(IS_ANDROID)
+TEST_F(BraveAdsAdsServiceImplTest,
+       OnlyPollsIdleStateWhenUserHasJoinedBraveRewards) {
+  // Arrange
+  prefs_.SetBoolean(prefs::kSponsoredEnabled, true);
+  Startup();
+  ASSERT_TRUE(
+      base::test::RunUntil([&] { return ads_service_->IsInitialized(); }));
+  ASSERT_FALSE(IsPollingIdleState());
+
+  // Act & Assert
+  prefs_.SetBoolean(brave_rewards::prefs::kEnabled, true);
+  EXPECT_TRUE(IsPollingIdleState());
+
+  prefs_.SetBoolean(brave_rewards::prefs::kEnabled, false);
+  EXPECT_FALSE(IsPollingIdleState());
+}
+#endif  // !BUILDFLAG(IS_ANDROID)
 
 TEST_F(BraveAdsAdsServiceImplTest,
        ProcessIdleStateNotifiesWhenUserBecomesIdle) {
