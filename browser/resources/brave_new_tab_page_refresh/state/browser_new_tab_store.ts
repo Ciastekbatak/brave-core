@@ -44,6 +44,27 @@ export function createNewTabStore() {
     store.update({ showShieldsStats, shieldsStats, showRecapPromo })
   }
 
+  // The shields stats change each time something is blocked in any tab, and every
+  // open new tab page is notified. While the page is hidden, just note that the
+  // stats are stale and update them when the page is shown again.
+  let shieldsStatsStale = false
+  const debouncedUpdateShieldsStats = debounce(updateShieldsStats, 10)
+
+  function onShieldsStatsUpdated() {
+    if (document.visibilityState === 'hidden') {
+      shieldsStatsStale = true
+    } else {
+      debouncedUpdateShieldsStats()
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (shieldsStatsStale && document.visibilityState === 'visible') {
+      shieldsStatsStale = false
+      updateShieldsStats()
+    }
+  })
+
   async function updateTalkPrefs() {
     if (talkFeatureEnabled && 'getShowTalkWidget' in handler) {
       // Cast needed because getShowTalkWidget is conditionally enabled via
@@ -55,7 +76,7 @@ export function createNewTabStore() {
 
   const listeners: any = {
     onClockStateUpdated: debounce(updateClockPrefs, 10),
-    onShieldsStatsUpdated: debounce(updateShieldsStats, 10),
+    onShieldsStatsUpdated,
   }
 
   if (

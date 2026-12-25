@@ -8,10 +8,16 @@ import * as React from 'react'
 import { ClockFormat } from '../../state/new_tab_store'
 import { useNewTabState } from '../../context/new_tab_context'
 
+// The clock only displays hours and minutes. Truncating to the minute lets React
+// skip rendering for ticks that do not change the displayed time.
+function getCurrentMinute() {
+  return Math.floor(Date.now() / 60000) * 60000
+}
+
 export function Clock() {
   const showClock = useNewTabState((s) => s.showClock)
   const clockFormat = useNewTabState((s) => s.clockFormat)
-  const [time, setTime] = React.useState(Date.now())
+  const [time, setTime] = React.useState(getCurrentMinute)
 
   const formatter = React.useMemo(() => {
     return new Intl.DateTimeFormat(undefined, {
@@ -31,8 +37,25 @@ export function Clock() {
     if (!showClock) {
       return
     }
-    const timer = setInterval(() => setTime(Date.now()), 2000)
-    return () => clearInterval(timer)
+
+    let timer: ReturnType<typeof setInterval> | undefined
+    const updateTime = () => setTime(getCurrentMinute())
+
+    // Tick only while the page is visible, and catch up when it is shown again.
+    const onVisibilityChange = () => {
+      clearInterval(timer)
+      if (document.visibilityState === 'visible') {
+        updateTime()
+        timer = setInterval(updateTime, 2000)
+      }
+    }
+
+    onVisibilityChange()
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
   }, [showClock])
 
   if (!showClock) {
