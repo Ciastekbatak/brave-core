@@ -503,15 +503,22 @@ void BraveShieldsTabHelper::AllowScriptsOnce(
 void BraveShieldsTabHelper::HandleItemBlocked(const std::string& block_type,
                                               const std::string& subresource) {
   auto subres = GURL(subresource);
+  bool inserted = false;
 
   if (block_type == kAds) {
-    resource_list_blocked_ads_.insert(subres);
+    inserted = resource_list_blocked_ads_.insert(subres).second;
   } else if (block_type == kHTTPUpgradableResources) {
-    resource_list_http_redirects_.insert(subres);
+    inserted = resource_list_http_redirects_.insert(subres).second;
   } else if (block_type == kJavaScript) {
-    resource_list_blocked_js_.insert(subres);
+    inserted = resource_list_blocked_js_.insert(subres).second;
   } else if (block_type == kFingerprintingV2) {
-    resource_list_blocked_fingerprints_.insert(subres);
+    inserted = resource_list_blocked_fingerprints_.insert(subres).second;
+  }
+
+  // A page can retry a blocked request. The lists are unchanged then, so don't
+  // make the observers rebuild the toolbar icon and the panel data.
+  if (!inserted) {
+    return;
   }
 
   for (Observer& obs : observer_list_) {
@@ -538,9 +545,12 @@ void BraveShieldsTabHelper::HandleItemAllowedOnce(
 
 void BraveShieldsTabHelper::HandleWebcompatFeatureInvoked(
     ContentSettingsType webcompat_content_settings) {
-  if (webcompat_content_settings > ContentSettingsType::BRAVE_WEBCOMPAT_NONE &&
-      webcompat_content_settings < ContentSettingsType::BRAVE_WEBCOMPAT_ALL) {
-    webcompat_features_invoked_.insert(webcompat_content_settings);
+  if (webcompat_content_settings <= ContentSettingsType::BRAVE_WEBCOMPAT_NONE ||
+      webcompat_content_settings >= ContentSettingsType::BRAVE_WEBCOMPAT_ALL) {
+    return;
+  }
+  if (!webcompat_features_invoked_.insert(webcompat_content_settings).second) {
+    return;
   }
 
   for (Observer& obs : observer_list_) {
