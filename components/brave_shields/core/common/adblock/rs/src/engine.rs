@@ -134,13 +134,13 @@ pub fn convert_rules_to_content_blocking(_rules: &CxxString) -> ContentBlockingR
     panic!("convert_rules_to_content_blocking can only be called on iOS");
 }
 
-fn convert_cxx_string_vector_to_string_collection<C>(
-    value: &CxxVector<CxxString>,
+fn convert_cxx_string_vector_to_str_collection<'a, C>(
+    value: &'a CxxVector<CxxString>,
 ) -> Result<C, Utf8Error>
 where
-    C: FromIterator<String>,
+    C: FromIterator<&'a str>,
 {
-    value.iter().map(|s| s.to_str().map(|t| t.to_string())).collect()
+    value.iter().map(|s| s.to_str()).collect()
 }
 
 impl Engine {
@@ -222,11 +222,21 @@ impl Engine {
         exceptions: &CxxVector<CxxString>,
     ) -> VecStringResult {
         || -> Result<Vec<String>, InternalError> {
-            let classes: Vec<String> = convert_cxx_string_vector_to_string_collection(classes)?;
-            let ids: Vec<String> = convert_cxx_string_vector_to_string_collection(ids)?;
-            let exceptions: HashSet<String> =
-                convert_cxx_string_vector_to_string_collection(exceptions)?;
-            Ok(self.engine.hidden_class_id_selectors(&classes, &ids, &exceptions))
+            let classes: Vec<&str> = convert_cxx_string_vector_to_str_collection(classes)?;
+            let ids: Vec<&str> = convert_cxx_string_vector_to_str_collection(ids)?;
+            let exceptions: Vec<&str> = convert_cxx_string_vector_to_str_collection(exceptions)?;
+
+            // This is called for every batch of new classes and ids on a page,
+            // always with the full list of exceptions, and most batches match
+            // nothing. Apply the exceptions to the result instead of copying
+            // them all into the `HashSet<String>` the engine expects.
+            let mut selectors =
+                self.engine.hidden_class_id_selectors(&classes, &ids, &HashSet::new());
+            if !selectors.is_empty() && !exceptions.is_empty() {
+                let exceptions: HashSet<&str> = exceptions.into_iter().collect();
+                selectors.retain(|selector| !exceptions.contains(selector.as_str()));
+            }
+            Ok(selectors)
         }()
         .into()
     }
