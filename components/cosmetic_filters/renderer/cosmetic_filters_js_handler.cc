@@ -881,7 +881,11 @@ void CosmeticFiltersJSHandler::OnHiddenClassIdSelectors(
         stylesheet += selector.GetString() + "{display:none !important}";
       }
     }
-    InjectStylesheet(stylesheet);
+    // Injected stylesheets are never removed and each one dirties the user
+    // styles, so don't add empty ones.
+    if (!stylesheet.empty()) {
+      InjectStylesheet(stylesheet);
+    }
   } else {
     std::string json_selectors;
     if (!base::JSONWriter::Write(*hide_selectors, &json_selectors) ||
