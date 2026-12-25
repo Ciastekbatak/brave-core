@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "base/test/scoped_feature_list.h"
+#include "brave/components/brave_shields/core/common/brave_shield_constants.h"
 #include "brave/components/brave_shields/core/common/features.h"
 #include "brave/components/brave_shields/core/common/pref_names.h"
 #include "chrome/test/base/chrome_render_view_host_test_harness.h"
@@ -337,6 +338,36 @@ TEST_F(BraveShieldsTabHelperUnitTest,
   brave_shields_tab_helper_->SetBraveShieldsEnabled(false);
   EXPECT_TRUE(brave_shields_tab_helper_
                   ->ShouldShowShieldsDisabledAdBlockOnlyModePrompt());
+}
+
+TEST_F(BraveShieldsTabHelperUnitTest, RepeatedBlockedItemNotifiesOnce) {
+  EXPECT_CALL(*observer_, OnResourcesChanged).Times(1);
+  brave_shields_tab_helper_->HandleItemBlocked(kAds, "https://b.com/ad.js");
+  brave_shields_tab_helper_->HandleItemBlocked(kAds, "https://b.com/ad.js");
+  EXPECT_EQ(1, brave_shields_tab_helper_->GetTotalBlockedCount());
+  testing::Mock::VerifyAndClearExpectations(observer_.get());
+
+  // The same URL in another list and a new URL are both changes.
+  EXPECT_CALL(*observer_, OnResourcesChanged).Times(2);
+  brave_shields_tab_helper_->HandleItemBlocked(kJavaScript,
+                                               "https://b.com/ad.js");
+  brave_shields_tab_helper_->HandleItemBlocked(kAds, "https://b.com/ad2.js");
+}
+
+TEST_F(BraveShieldsTabHelperUnitTest, WebcompatFeatureInvokedNotifiesOnce) {
+  EXPECT_CALL(*observer_, OnResourcesChanged).Times(0);
+  brave_shields_tab_helper_->HandleWebcompatFeatureInvoked(
+      ContentSettingsType::BRAVE_WEBCOMPAT_NONE);
+  EXPECT_TRUE(brave_shields_tab_helper_->GetInvokedWebcompatFeatures().empty());
+  testing::Mock::VerifyAndClearExpectations(observer_.get());
+
+  EXPECT_CALL(*observer_, OnResourcesChanged).Times(1);
+  brave_shields_tab_helper_->HandleWebcompatFeatureInvoked(
+      ContentSettingsType::BRAVE_WEBCOMPAT_AUDIO);
+  brave_shields_tab_helper_->HandleWebcompatFeatureInvoked(
+      ContentSettingsType::BRAVE_WEBCOMPAT_AUDIO);
+  EXPECT_TRUE(brave_shields_tab_helper_->GetInvokedWebcompatFeatures().contains(
+      ContentSettingsType::BRAVE_WEBCOMPAT_AUDIO));
 }
 
 }  // namespace brave_shields
