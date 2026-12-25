@@ -71,9 +71,11 @@ MediaSessionMetricsImpl::~MediaSessionMetricsImpl() = default;
 
 // static
 void MediaSessionMetricsImpl::RegisterPrefs(PrefRegistrySimple* registry) {
-  registry->RegisterTimeDeltaPref(kMiscMetricsMediaSessionPlayingTime, {});
-  registry->RegisterTimeDeltaPref(kMiscMetricsMediaSessionActiveProcessTime,
-                                  {});
+  // Updated every `kTickInterval`; lossy to avoid a Local State write per tick.
+  registry->RegisterTimeDeltaPref(kMiscMetricsMediaSessionPlayingTime, {},
+                                  PrefRegistry::LOSSY_PREF);
+  registry->RegisterTimeDeltaPref(kMiscMetricsMediaSessionActiveProcessTime, {},
+                                  PrefRegistry::LOSSY_PREF);
   registry->RegisterTimePref(kMiscMetricsMediaSessionFrameStartTime,
                              base::Time());
 }

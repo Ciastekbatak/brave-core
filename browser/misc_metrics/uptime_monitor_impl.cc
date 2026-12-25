@@ -117,9 +117,13 @@ bool UptimeMonitorImpl::IsInUse() const {
 UptimeMonitorImpl::~UptimeMonitorImpl() = default;
 
 void UptimeMonitorImpl::RegisterPrefs(PrefRegistrySimple* registry) {
-  registry->RegisterTimeDeltaPref(kDailyUptimeSumPrefName, base::TimeDelta());
+  // The sums are updated every minute while the browser is in use; lossy to
+  // avoid a Local State write each time.
+  registry->RegisterTimeDeltaPref(kDailyUptimeSumPrefName, base::TimeDelta(),
+                                  PrefRegistry::LOSSY_PREF);
   registry->RegisterTimePref(kDailyUptimeFrameStartTimePrefName, base::Time());
-  registry->RegisterListPref(kWeeklyUptimeStoragePrefName);
+  registry->RegisterListPref(kWeeklyUptimeStoragePrefName,
+                             PrefRegistry::LOSSY_PREF);
 }
 
 void UptimeMonitorImpl::RegisterPrefsForMigration(

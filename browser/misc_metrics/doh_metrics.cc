@@ -118,8 +118,13 @@ DohMetrics::~DohMetrics() {
 }
 
 void DohMetrics::RegisterPrefs(PrefRegistrySimple* registry) {
-  registry->RegisterListPref(kMiscMetricsTotalDnsRequestStorage);
-  registry->RegisterListPref(kMiscMetricsUpgradedDnsRequestStorage);
+  // Updated every `kAutoSecureReportInterval`; lossy so that the counts are
+  // saved with the next regular write or on shutdown, rather than causing a
+  // Local State write each time.
+  registry->RegisterListPref(kMiscMetricsTotalDnsRequestStorage,
+                             PrefRegistry::LOSSY_PREF);
+  registry->RegisterListPref(kMiscMetricsUpgradedDnsRequestStorage,
+                             PrefRegistry::LOSSY_PREF);
   registry->RegisterIntegerPref(kMiscMetricsLastDohFallback, -1);
 }
 

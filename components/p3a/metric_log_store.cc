@@ -7,6 +7,7 @@
 
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "base/check.h"
@@ -106,10 +107,24 @@ void MetricLogStore::UpdateValue(const std::string& histogram_name,
     InsertUnsentEntry(histogram_name);
   }
 
+  std::string value_string = base::NumberToString(value);
+
+  // Metrics are often re-recorded with an unchanged value. Avoid dirtying the
+  // pref in that case, since that rewrites the whole Local State file.
+  if (const base::DictValue* persisted_dict =
+          local_state_->GetDict(GetPrefName()).FindDict(histogram_name)) {
+    const std::string* persisted_value =
+        persisted_dict->FindString(kLogValueKey);
+    if (persisted_value && *persisted_value == value_string &&
+        persisted_dict->FindBool(kLogSentKey) == entry.sent) {
+      return;
+    }
+  }
+
   // Update the persistent value.
   ScopedDictPrefUpdate update(&*local_state_, GetPrefName());
   base::DictValue* log_dict = update->EnsureDict(histogram_name);
-  log_dict->Set(kLogValueKey, base::NumberToString(value));
+  log_dict->Set(kLogValueKey, std::move(value_string));
   log_dict->Set(kLogSentKey, entry.sent);
 }
 
@@ -120,7 +135,9 @@ void MetricLogStore::RemoveValueIfExists(const std::string& histogram_name) {
   deferred_entries_.erase(histogram_name);
 
   // Update the persistent value.
-  ScopedDictPrefUpdate(&*local_state_, GetPrefName())->Remove(histogram_name);
+  if (local_state_->GetDict(GetPrefName()).contains(histogram_name)) {
+    ScopedDictPrefUpdate(&*local_state_, GetPrefName())->Remove(histogram_name);
+  }
 
   if (has_staged_log() && staged_entry_key_ == histogram_name) {
     staged_entry_key_.clear();
