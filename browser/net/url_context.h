@@ -180,9 +180,6 @@ class BraveRequestInfo {
   blink::mojom::ResourceType resource_type() const;
   void set_resource_type(blink::mojom::ResourceType value);
 
-  const std::string& upload_data() const;
-  void set_upload_data(const std::string& value);
-
   const std::optional<std::string>& devtools_request_id() const;
   void set_devtools_request_id(const std::optional<std::string>& value);
 
@@ -271,8 +268,6 @@ class BraveRequestInfo {
       net::NetworkAnonymizationKey();
 
   blink::mojom::ResourceType resource_type_ = kInvalidResourceType;
-
-  std::string upload_data_;
 
   std::optional<std::string> devtools_request_id_;
 
