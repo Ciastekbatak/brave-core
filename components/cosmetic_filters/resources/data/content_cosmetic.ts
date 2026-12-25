@@ -180,8 +180,19 @@ const isRelativeUrl = (url: string): boolean => {
   )
 }
 
+// Form controls shadow the properties of their form, e.g. with an input named
+// "parentNode", `form.parentNode` is that input. Read the properties used to walk
+// the tree from the prototype, or the page could send the walk into a loop.
+const nodeGetter = <K extends keyof Node>(name: K): ((n: Node) => Node[K]) => {
+  const { get } = Object.getOwnPropertyDescriptor(Node.prototype, name)!
+  return (node) => get!.call(node)
+}
+const getNodeType = nodeGetter('nodeType')
+const getFirstChild = nodeGetter('firstChild')
+const getNextSibling = nodeGetter('nextSibling')
+
 const isElement = (node: Node): boolean => {
-  return node.nodeType === 1
+  return getNodeType(node) === 1
 }
 
 const asElement = (node: Node): Element | null => {
@@ -460,12 +471,6 @@ const showsSignificantText = (elm: Element): boolean => {
   return wordCount >= minAdTextWords
 }
 
-interface IsFirstPartyQueryResult {
-  foundFirstPartyResource: boolean
-  foundThirdPartyResource: boolean
-  foundKnownThirdPartyAd: boolean
-}
-
 /**
  * Determine whether a subtree should be considered as "first party" content.
  *
@@ -483,92 +488,62 @@ interface IsFirstPartyQueryResult {
  * third party ads clear this attribute in practice.
  *
  * Finally, special case some ids we know are used only for third party ads.
+ *
+ * The walk also covers the siblings that follow `root`. It is iterative because
+ * recursing once per sibling overflows the stack on long lists.
  */
-const isSubTreeFirstParty = (
-  elm: Element,
-  possibleQueryResult?: IsFirstPartyQueryResult,
-): boolean => {
-  let queryResult: IsFirstPartyQueryResult
-  let isTopLevel: boolean
+const isSubTreeFirstParty = (root: Element): boolean => {
+  let foundThirdPartyResource = false
+  const pending: Node[] = [root]
 
-  if (possibleQueryResult) {
-    queryResult = possibleQueryResult
-    isTopLevel = false
-  } else {
-    queryResult = {
-      foundFirstPartyResource: false,
-      foundThirdPartyResource: false,
-      foundKnownThirdPartyAd: false,
-    }
-    isTopLevel = true
-  }
+  while (pending.length !== 0) {
+    const node = pending.pop()!
+    const elm = asElement(node)
 
-  if (elm.getAttribute) {
-    if (elm.hasAttribute('id')) {
-      const elmId = elm.getAttribute('id')!
+    if (elm) {
+      const elmId = elm.getAttribute('id')
       if (
-        elmId.startsWith('google_ads_iframe_')
-        || elmId.startsWith('div-gpt-ad')
-        || elmId.startsWith('adfox_')
+        elmId !== null
+        && (elmId.startsWith('google_ads_iframe_')
+          || elmId.startsWith('div-gpt-ad')
+          || elmId.startsWith('adfox_'))
       ) {
-        queryResult.foundKnownThirdPartyAd = true
         return false
       }
-    }
 
-    if (elm.hasAttribute('src')) {
-      const elmSrc = elm.getAttribute('src')!
-      const elmSrcIsFirstParty = isFirstPartyUrl(elmSrc)
-      if (elmSrcIsFirstParty) {
-        queryResult.foundFirstPartyResource = true
-        return true
+      const elmSrc = elm.getAttribute('src')
+      if (elmSrc !== null) {
+        if (isFirstPartyUrl(elmSrc)) {
+          return true
+        }
+        foundThirdPartyResource = true
       }
-      queryResult.foundThirdPartyResource = true
-    }
 
-    if (elm.hasAttribute('style')) {
-      const elmStyle = elm.getAttribute('style')!
-      if (elmStyle.includes('url(') || elmStyle.includes('//')) {
-        queryResult.foundThirdPartyResource = true
+      const elmStyle = elm.getAttribute('style')
+      if (
+        elmStyle !== null
+        && (elmStyle.includes('url(') || elmStyle.includes('//'))
+      ) {
+        foundThirdPartyResource = true
       }
-    }
 
-    if (elm.hasAttribute('srcdoc')) {
-      const elmSrcDoc = elm.getAttribute('srcdoc')!
-      if (elmSrcDoc.trim() === '') {
-        queryResult.foundThirdPartyResource = true
+      if (elm.getAttribute('srcdoc')?.trim() === '') {
+        foundThirdPartyResource = true
       }
     }
-  }
 
-  if (elm.firstChild) {
-    isSubTreeFirstParty(elm.firstChild as Element, queryResult)
-    if (queryResult.foundKnownThirdPartyAd) {
-      return false
+    // Document order: children are visited before the following siblings.
+    const nextSibling = getNextSibling(node)
+    if (nextSibling) {
+      pending.push(nextSibling)
     }
-    if (queryResult.foundFirstPartyResource) {
-      return true
-    }
-  }
-
-  if (elm.nextSibling) {
-    isSubTreeFirstParty(elm.nextSibling as Element, queryResult)
-    if (queryResult.foundKnownThirdPartyAd) {
-      return false
-    }
-    if (queryResult.foundFirstPartyResource) {
-      return true
+    const firstChild = getFirstChild(node)
+    if (firstChild) {
+      pending.push(firstChild)
     }
   }
 
-  if (!isTopLevel) {
-    return !queryResult.foundThirdPartyResource
-  }
-
-  if (queryResult.foundThirdPartyResource) {
-    return false
-  }
-  return true
+  return !foundThirdPartyResource
 }
 
 const unhideSelectors = (selectors: Set<string>) => {
